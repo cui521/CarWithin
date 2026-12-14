@@ -1,0 +1,34 @@
+name: EasyConn lifecycle contribution verification
+on:
+  push:
+    branches: [ci/easyconn-lifecycle-20261214]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: macos-14
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Prove regressions against upstream production code
+        shell: bash
+        run: |
+          set -euo pipefail
+          file=Vendor/OpenCfMotoKit/Sources/OpenCfMotoCore/Link/LinkSession.swift
+          cp "$file" /tmp/LinkSession.fixed.swift
+          trap 'cp /tmp/LinkSession.fixed.swift "$file"' EXIT
+          git show 75d6b348406041adefd43aeea2d4b73543571dc9:"$file" > "$file"
+          set +e
+          swift test --package-path Vendor/OpenCfMotoKit --filter 'LinkEndToEndTests.test(ControlWriteFailureClosesOnlyFailedSocket|CompletedMediaReadAfterStopDoesNotRestartSource|CompletedControlReadAfterStopDoesNotReply)' > /tmp/baseline.log 2>&1
+          status=$?
+          set -e
+          tail -80 /tmp/baseline.log
+          test "$status" -ne 0
+          grep -E "Test Case .*testControlWriteFailureClosesOnlyFailedSocket.*failed" /tmp/baseline.log
+          grep -E "Test Case .*testCompletedMediaReadAfterStopDoesNotRestartSource.*failed" /tmp/baseline.log
+          grep -E "Test Case .*testCompletedControlReadAfterStopDoesNotReply.*failed" /tmp/baseline.log
+      - name: Run fixed EasyConn test suite
+        run: swift test --package-path Vendor/OpenCfMotoKit
